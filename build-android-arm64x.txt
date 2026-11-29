@@ -12,8 +12,8 @@ windres = 'arm64ec-w64-mingw32-windres'
 needs_exe_wrapper = true
 
 [built-in options]
-c_args = ['-march=armv8.2-a','-mtune=generic','-marm64x']
-cpp_args = ['-march=armv8.2-a','-mtune=generic','-marm64x']
+c_args = ['-march=armv8.2-a','-mtune=generic','-marm64x', '-DDXVK_MOBILE_DEFAULTS']
+cpp_args = ['-march=armv8.2-a','-mtune=generic','-marm64x', '-DDXVK_MOBILE_DEFAULTS']
 c_link_args = ['-marm64x']
 cpp_link_args = ['-marm64x']
 

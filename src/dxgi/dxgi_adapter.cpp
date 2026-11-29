@@ -462,8 +462,18 @@ namespace dxvk {
 
     // This can happen on integrated GPUs with one memory heap, over-report
     // here since some games may be allergic to reporting no shared memory.
+    const bool unifiedMemory = !sharedMemory;
+
     if (!sharedMemory)
       sharedMemory = deviceMemory;
+
+    // Unified memory (phones): the single heap is the whole RAM, which the game
+    // also needs for everything else. Report only a fraction of it.
+    if (unifiedMemory && options->unifiedMemoryCapPercent
+     && options->unifiedMemoryCapPercent < 100) {
+      deviceMemory = deviceMemory / 100 * options->unifiedMemoryCapPercent;
+      sharedMemory = sharedMemory / 100 * options->unifiedMemoryCapPercent;
+    }
 
     // Some games will default to the GPU with the highest amount of dedicated memory,
     // which can be an integrated GPU on some systems. Report available memory as shared

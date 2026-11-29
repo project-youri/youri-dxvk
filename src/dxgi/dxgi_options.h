@@ -41,6 +41,12 @@ namespace dxvk {
     VkDeviceSize maxDeviceMemory;
     VkDeviceSize maxSharedMemory;
 
+    /// Unified-memory SoCs (phones): report only this percentage of the single
+    /// memory heap to the game as video memory. Games size their texture and
+    /// buffer pools from it, so reporting nearly all the RAM makes them eat it.
+    /// 0 or 100 disables the cap.
+    uint32_t unifiedMemoryCapPercent;
+
     /// Reports Nvidia GPUs running on the proprietary driver as a different
     /// vendor (usually AMD). Proton will generally disable this option.
     bool hideNvidiaGpu;

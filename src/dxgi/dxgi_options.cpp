@@ -1,5 +1,6 @@
 #include "dxgi_options.h"
 
+#include <algorithm>
 #include <cstring>
 #include <unordered_map>
 
@@ -211,6 +212,14 @@ namespace dxvk {
     // Interpret the memory limits as Megabytes
     this->maxDeviceMemory = VkDeviceSize(config.getOption<int32_t>("dxgi.maxDeviceMemory", 0)) << 20;
     this->maxSharedMemory = VkDeviceSize(config.getOption<int32_t>("dxgi.maxSharedMemory", 0)) << 20;
+
+#ifdef DXVK_MOBILE_DEFAULTS
+    constexpr int32_t unifiedMemoryCapDefault = 50;
+#else
+    constexpr int32_t unifiedMemoryCapDefault = 0;
+#endif
+    this->unifiedMemoryCapPercent = uint32_t(std::clamp(
+      config.getOption<int32_t>("dxgi.unifiedMemoryCapPercent", unifiedMemoryCapDefault), 0, 100));
 
     this->maxFrameRate     = config.getOption<int32_t>("dxvk.maxFrameRate",
                              config.getOption<int32_t>("dxgi.maxFrameRate", 0));
