@@ -134,53 +134,7 @@ if platform == 'windows'
   dxvk_name_prefix = ''
   compiler_args += ['-DDXVK_WSI_WIN32']
 else
-  dxvk_abi_version = '0'
-  dxvk_version_raw = meson.project_version().strip('v').split('.')
-  dxvk_version = [ dxvk_version_raw[0] ]
-  foreach i : [ 1, 2 ]
-    padded = dxvk_version_raw[i]
-    if padded.to_int() < 10
-      padded = '0' + padded
-    endif
-    dxvk_version += [ padded ]
-  endforeach
-  dxvk_so_version = {'version': dxvk_abi_version + '.' + dxvk_version[0] + dxvk_version[1] + dxvk_version[2]}
-
-  wrc           = find_program('touch')
-  wrc_generator = generator(wrc, output : [ '@BASENAME@_ignored.h' ], arguments : [ '@OUTPUT@' ] )
-
-  dxvk_include_dirs += [
-    './include/native',
-    './include/native/windows',
-    './include/native/directx'
-  ]
-
-  lib_sdl3 = dependency('sdl3', required: get_option('native_sdl3'))
-  lib_sdl2 = dependency('sdl2', required: get_option('native_sdl2'))
-  lib_glfw = dependency('glfw3', required: get_option('native_glfw'))
-  if lib_sdl3.found()
-    compiler_args += ['-DDXVK_WSI_SDL3']
-  endif
-  if lib_sdl2.found()
-    compiler_args += ['-DDXVK_WSI_SDL2']
-  endif
-  if lib_glfw.found()
-    compiler_args += ['-DDXVK_WSI_GLFW']
-  endif
-  if get_option('native_xcb').allowed()
-    compiler_args += ['-DDXVK_WSI_XCB']
-  endif
-  if get_option('native_wayland').allowed()
-    compiler_args += ['-DDXVK_WSI_WAYLAND']
-  endif
-  
-  dxvk_name_prefix = 'dxvk_'
-  dxvk_pkg_prefix = 'dxvk-'
-
-  link_args += [
-    '-static-libgcc',
-    '-static-libstdc++',
-  ]
+  error('This DXVK fork only builds PE DLLs for Wine on Android (windows target).')
 endif
 
 dxbc_spirv = subproject('dxbc-spirv')
@@ -230,9 +184,5 @@ dxvk_buildenv = configure_file(
   input:  'buildenv.h.in',
   output: 'buildenv.h',
 )
-
-if platform != 'windows'
-  subdir('include/native')
-endif
 
 subdir('src')

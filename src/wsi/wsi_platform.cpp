@@ -12,21 +12,6 @@ namespace dxvk::wsi {
 #if defined(DXVK_WSI_WIN32)
     &Win32WSI,
 #endif
-#if defined(DXVK_WSI_SDL3)
-    &Sdl3WSI,
-#endif
-#if defined(DXVK_WSI_SDL2)
-    &Sdl2WSI,
-#endif
-#if defined(DXVK_WSI_GLFW)
-    &GlfwWSI,
-#endif
-#if defined(DXVK_WSI_XCB)
-    &XcbWSI,
-#endif
-#if defined(DXVK_WSI_WAYLAND)
-    &WaylandWSI,
-#endif
   };
 
   void init() {
