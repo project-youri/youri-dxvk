@@ -1,0 +1,108 @@
+From b338b0370689b8a4f7d0bb3a17692592032e2869 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 29 Nov 2026 19:02:14 +0100
+Subject: [PATCH] dxgi: cap reported video memory on unified-memory devices
+ (phones)
+
+On SoCs with a single memory heap the game sees most of the RAM as video
+memory and sizes its pools from it. New option dxgi.unifiedMemoryCapPercent
+reports only that percentage (0/100 = off). Defaults to 50 when built with
+-DDXVK_MOBILE_DEFAULTS (set in build-android-arm64x.txt), 0 otherwise.
+
+Builds as ARM64X (318/318). Not run on a device; 50% is a starting point
+that needs measuring on real games.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01GN9DEYrDAbUVUSLDgVrbvr
+---
+ build-android-arm64x.txt  |  4 ++--
+ src/dxgi/dxgi_adapter.cpp | 10 ++++++++++
+ src/dxgi/dxgi_options.cpp |  9 +++++++++
+ src/dxgi/dxgi_options.h   |  6 ++++++
+ 4 files changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/build-android-arm64x.txt b/build-android-arm64x.txt
+index 7e9dc14..f27624a 100644
+--- a/build-android-arm64x.txt
++++ b/build-android-arm64x.txt
+@@ -12,8 +12,8 @@ windres = 'arm64ec-w64-mingw32-windres'
+ needs_exe_wrapper = true
+ 
+ [built-in options]
+-c_args = ['-march=armv8.2-a','-mtune=generic','-marm64x']
+-cpp_args = ['-march=armv8.2-a','-mtune=generic','-marm64x']
++c_args = ['-march=armv8.2-a','-mtune=generic','-marm64x', '-DDXVK_MOBILE_DEFAULTS']
++cpp_args = ['-march=armv8.2-a','-mtune=generic','-marm64x', '-DDXVK_MOBILE_DEFAULTS']
+ c_link_args = ['-marm64x']
+ cpp_link_args = ['-marm64x']
+ 
+diff --git a/src/dxgi/dxgi_adapter.cpp b/src/dxgi/dxgi_adapter.cpp
+index b10026e..9cbe028 100644
+--- a/src/dxgi/dxgi_adapter.cpp
++++ b/src/dxgi/dxgi_adapter.cpp
+@@ -462,9 +462,19 @@ namespace dxvk {
+ 
+     // This can happen on integrated GPUs with one memory heap, over-report
+     // here since some games may be allergic to reporting no shared memory.
++    const bool unifiedMemory = !sharedMemory;
++
+     if (!sharedMemory)
+       sharedMemory = deviceMemory;
+ 
++    // Unified memory (phones): the single heap is the whole RAM, which the game
++    // also needs for everything else. Report only a fraction of it.
++    if (unifiedMemory && options->unifiedMemoryCapPercent
++     && options->unifiedMemoryCapPercent < 100) {
++      deviceMemory = deviceMemory / 100 * options->unifiedMemoryCapPercent;
++      sharedMemory = sharedMemory / 100 * options->unifiedMemoryCapPercent;
++    }
++
+     // Some games will default to the GPU with the highest amount of dedicated memory,
+     // which can be an integrated GPU on some systems. Report available memory as shared
+     // memory and a small amount as dedicated carve-out if a dedicated GPU is present,
+diff --git a/src/dxgi/dxgi_options.cpp b/src/dxgi/dxgi_options.cpp
+index f01ab4f..d597a6a 100644
+--- a/src/dxgi/dxgi_options.cpp
++++ b/src/dxgi/dxgi_options.cpp
+@@ -1,5 +1,6 @@
+ #include "dxgi_options.h"
+ 
++#include <algorithm>
+ #include <cstring>
+ #include <unordered_map>
+ 
+@@ -212,6 +213,14 @@ namespace dxvk {
+     this->maxDeviceMemory = VkDeviceSize(config.getOption<int32_t>("dxgi.maxDeviceMemory", 0)) << 20;
+     this->maxSharedMemory = VkDeviceSize(config.getOption<int32_t>("dxgi.maxSharedMemory", 0)) << 20;
+ 
++#ifdef DXVK_MOBILE_DEFAULTS
++    constexpr int32_t unifiedMemoryCapDefault = 50;
++#else
++    constexpr int32_t unifiedMemoryCapDefault = 0;
++#endif
++    this->unifiedMemoryCapPercent = uint32_t(std::clamp(
++      config.getOption<int32_t>("dxgi.unifiedMemoryCapPercent", unifiedMemoryCapDefault), 0, 100));
++
+     this->maxFrameRate     = config.getOption<int32_t>("dxvk.maxFrameRate",
+                              config.getOption<int32_t>("dxgi.maxFrameRate", 0));
+     this->syncInterval     = config.getOption<int32_t>("dxgi.syncInterval", -1);
+diff --git a/src/dxgi/dxgi_options.h b/src/dxgi/dxgi_options.h
+index 6e45220..909b313 100644
+--- a/src/dxgi/dxgi_options.h
++++ b/src/dxgi/dxgi_options.h
+@@ -41,6 +41,12 @@ namespace dxvk {
+     VkDeviceSize maxDeviceMemory;
+     VkDeviceSize maxSharedMemory;
+ 
++    /// Unified-memory SoCs (phones): report only this percentage of the single
++    /// memory heap to the game as video memory. Games size their texture and
++    /// buffer pools from it, so reporting nearly all the RAM makes them eat it.
++    /// 0 or 100 disables the cap.
++    uint32_t unifiedMemoryCapPercent;
++
+     /// Reports Nvidia GPUs running on the proprietary driver as a different
+     /// vendor (usually AMD). Proton will generally disable this option.
+     bool hideNvidiaGpu;
+-- 
+2.43.0
+

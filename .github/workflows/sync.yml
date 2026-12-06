@@ -1,0 +1,64 @@
+name: Sync upstream DXVK and release
+
+on:
+  schedule: [{cron: '47 3 * * 1'}]   # weekly, Mondays
+  workflow_dispatch:
+    inputs:
+      force: {description: 'Rebuild even if upstream did not change', type: boolean, default: false}
+
+permissions:
+  contents: write
+  issues: write
+
+env:
+  LLVM_MINGW_TAG: '20261117'
+
+jobs:
+  dxvk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find upstream head
+        id: up
+        run: |
+          NEW=$(git ls-remote https://github.com/doitsujin/dxvk HEAD | cut -f1)
+          echo "new=$NEW" >> "$GITHUB_OUTPUT"
+          if [ ! -f UPSTREAM ] || [ "$NEW" != "$(cat UPSTREAM)" ] || [ "${{ inputs.force }}" = "true" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Host packages
+        if: steps.up.outputs.changed == 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build python3-pip glslang-tools xz-utils pkg-config
+          sudo pip3 install --break-system-packages --upgrade meson
+
+      - name: llvm-mingw
+        if: steps.up.outputs.changed == 'true'
+        run: |
+          curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_TAG}/llvm-mingw-${LLVM_MINGW_TAG}-ucrt-ubuntu-22.04-x86_64.tar.xz" | tar xJ -C "$RUNNER_TEMP"
+          echo "MINGW=$(echo $RUNNER_TEMP/llvm-mingw-*/bin)" >> "$GITHUB_ENV"
+
+      - name: Fetch upstream, patch, build
+        if: steps.up.outputs.changed == 'true'
+        run: |
+          git clone https://github.com/doitsujin/dxvk "$RUNNER_TEMP/dxvk-src"
+          git -C "$RUNNER_TEMP/dxvk-src" checkout "${{ steps.up.outputs.new }}"
+          git -C "$RUNNER_TEMP/dxvk-src" submodule update --init --depth 1 --recursive
+          DXVK="$RUNNER_TEMP/dxvk-src" OUT="$RUNNER_TEMP/dxvk-out" ./build.sh
+          tar -C "$RUNNER_TEMP/dxvk-out" -cJf dxvk-android.tar.xz arm64x x64 x32
+
+      - name: Publish release and bump UPSTREAM
+        if: steps.up.outputs.changed == 'true'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          TAG="dxvk-$(date +%Y%m%d)-$(echo ${{ steps.up.outputs.new }} | cut -c1-7)"
+          echo "${{ steps.up.outputs.new }}" > UPSTREAM
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Track upstream DXVK ${{ steps.up.outputs.new }}" || true
+          git push origin HEAD:${{ github.ref_name }}
+          gh release create "$TAG" dxvk-android.tar.xz --title "DXVK $TAG" --notes "doitsujin/dxvk @ ${{ steps.up.outputs.new }} + youri patches"
+
+      - name: Open issue on failure
+        if: failure()
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: gh issue create --title "Upstream DXVK sync failed ($(date +%F))" --body "A patch no longer applies or the build broke: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
