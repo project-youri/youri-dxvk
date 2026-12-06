@@ -1,0 +1,52 @@
+From b2e7534540748f387b86ae1d1152512821f096f7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 29 Nov 2026 00:45:40 +0100
+Subject: [PATCH] Add ARM64X cross file for the Android build of Wine
+
+Based on build-arm64x.txt, with two changes:
+- use the llvm-mingw clang wrappers instead of gcc;
+- tune for generic ARMv8.2-A instead of a single core (cortex-x3).
+
+Builds d3d8/d3d9/d3d10/d3d11/dxgi as ARM64X PE DLLs with llvm-mingw.
+Not yet tested inside Wine on a device.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01GN9DEYrDAbUVUSLDgVrbvr
+---
+ build-android-arm64x.txt | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+ create mode 100644 build-android-arm64x.txt
+
+diff --git a/build-android-arm64x.txt b/build-android-arm64x.txt
+new file mode 100644
+index 0000000..7e9dc14
+--- /dev/null
++++ b/build-android-arm64x.txt
+@@ -0,0 +1,24 @@
++# ARM64X cross file for the Android build of Wine (llvm-mingw toolchain).
++# Based on build-arm64x.txt: clang wrappers, and a generic tune instead of a
++# single-core tune so the DLLs are not scheduled for one specific SoC.
++[binaries]
++c = 'arm64ec-w64-mingw32-clang'
++cpp = 'arm64ec-w64-mingw32-clang++'
++ar = 'arm64ec-w64-mingw32-ar'
++strip = 'arm64ec-w64-mingw32-strip'
++windres = 'arm64ec-w64-mingw32-windres'
++
++[properties]
++needs_exe_wrapper = true
++
++[built-in options]
++c_args = ['-march=armv8.2-a','-mtune=generic','-marm64x']
++cpp_args = ['-march=armv8.2-a','-mtune=generic','-marm64x']
++c_link_args = ['-marm64x']
++cpp_link_args = ['-marm64x']
++
++[host_machine]
++system = 'windows'
++cpu_family = 'aarch64'
++cpu = 'aarch64'
++endian = 'little'
+-- 
+2.43.0
+
