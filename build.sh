@@ -1,4 +1,4 @@
-!/bin/sh
+#!/bin/sh
 # Build DXVK (d3d8/9/10/11 + dxgi) for Winedroid with llvm-mingw.
 #   DXVK=<upstream checkout, submodules initialised>  MINGW=<llvm-mingw bin>  OUT=<dir>
 # Output: $OUT/{arm64x,x64,x32}/*.dll  ->  arm64ec/aarch64 system32, x64 system32, x86 syswow64
