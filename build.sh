@@ -259,33 +259,15 @@ else:
     print(f"d3d10_interfaces.h patched: commented {n} duplicate UUID decl")
 p.write_text(s2, encoding="utf-8")
 
-# 8. d3d9_device.cpp
+# 8. d3d9_device.cpp: the x87 control word asm only makes sense for 32-bit x86. The ARM64EC compile defines
+#    __x86_64__, so the macro checks for ARM never matched; keep the block for __i386__ only.
 p = dxvk / "src/d3d9/d3d9_device.cpp"
 s = p.read_text(encoding="utf-8")
-old_block_re = re.compile(
-    r'__asm__ __volatile__\("fnstcw %0" : "=m" \(\*&control\)\);\s*\n\s*.*?__asm__ __volatile__\("fldcw %0" : : "m" \(\*&control\)\);',
-    re.S
-)
-new_block = """#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
-    // x87 FPU control word is not available on ARM; skip
-#else
-    __asm__ __volatile__("fnstcw %0" : "=m" (*&control));
-    __asm__ __volatile__("fldcw %0" : : "m" (*&control));
-#endif"""
-s2, n = old_block_re.subn(new_block, s)
-if n == 0:
-    s = s.replace(
-        '__asm__ __volatile__("fnstcw %0" : "=m" (*&control));',
-        '#if !defined(__aarch64__) && !defined(_M_ARM64) && !defined(_M_ARM64EC)\n    __asm__ __volatile__("fnstcw %0" : "=m" (*&control));\n#endif'
-    )
-    s = s.replace(
-        '__asm__ __volatile__("fldcw %0" : : "m" (*&control));',
-        '#if !defined(__aarch64__) && !defined(_M_ARM64) && !defined(_M_ARM64EC)\n    __asm__ __volatile__("fldcw %0" : : "m" (*&control));\n#endif'
-    )
-    print("d3d9_device.cpp patched (fallback: individual asm lines)")
-else:
-    print(f"d3d9_device.cpp patched ({n} asm block)")
+old = "(defined(__i386__) || defined(__x86_64__) || defined(__ia64))"
+assert old in s, "d3d9_device.cpp: x87 asm condition not found"
+s = s.replace(old, "defined(__i386__)")
 p.write_text(s, encoding="utf-8")
+print("d3d9_device.cpp patched: x87 asm for __i386__ only")
 PY
 
 for t in arm64x:build-android-arm64x.txt x64:build-win64.txt x32:build-win32.txt; do
