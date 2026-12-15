@@ -6,19 +6,21 @@ set -e
 : "${DXVK:?}" "${MINGW:?}" "${OUT:?}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-# Apply patches (only adds the cross-file now; no fragile diffs)
+# Apply upstream patches (only adds the cross file now)
 for p in "$HERE"/patches/*.patch; do
   ( cd "$DXVK" && git apply --check "$p" && git apply "$p" ) || { echo "patch failed: $p" >&2; exit 1; }
 done
 
-# --- Patch util_bit.h safely with Python (no diff/line-number fragility) ---
-python3 - "$DXVK/src/util/util_bit.h" <<'PY'
+# --- Safely patch util_bit.h & util_vector.h for ARM64X with Python ---
+python3 - "$DXVK" <<'PY'
 import sys, re, pathlib
 
-p = pathlib.Path(sys.argv[1])
+dxvk = pathlib.Path(sys.argv[1])
+
+# ================= 1. util_bit.h =================
+p = dxvk / "src/util/util_bit.h"
 s = p.read_text(encoding="utf-8")
 
-# 1) Guard x86intrin.h include on ARM64/ARM64EC
 s = s.replace(
     "#include <x86intrin.h>",
     "#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)\n"
@@ -28,14 +30,11 @@ s = s.replace(
     "#endif"
 )
 
-# 2) Disable BMI tzcnt path on ARM
 s = s.replace(
     "#elif defined(__BMI__)",
     "#elif defined(__BMI__) && !defined(__aarch64__) && !defined(_M_ARM64) && !defined(_M_ARM64EC)"
 )
 
-# 3) Avoid x86 inline asm (bsf) in tzcnt: use __builtin_ctz on ARM
-#    Replace the block that starts with "uint32_t res;" and ends with "return res;"
 s = re.sub(
     r"(#elif defined\(__GNUC__\) \|\| defined\(__clang__\)\s*\n)(\s*)uint32_t res;.*?return res;",
     lambda m: (
@@ -57,7 +56,6 @@ s = re.sub(
     s, flags=re.S
 )
 
-# 4) Disable SSE bcmpeq on ARM (fallback to std::memcmp already present)
 s = s.replace(
     "#if defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)\n    auto ai = reinterpret_cast<const __m128i*>(a);",
     "#if (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)) && !defined(__aarch64__) && !defined(_M_ARM64) && !defined(_M_ARM64EC)\n    auto ai = reinterpret_cast<const __m128i*>(a);"
@@ -65,6 +63,43 @@ s = s.replace(
 
 p.write_text(s, encoding="utf-8")
 print("util_bit.h patched for ARM64X")
+
+# ================= 2. util_vector.h =================
+p = dxvk / "src/util/util_vector.h"
+s = p.read_text(encoding="utf-8")
+
+old_fn_re = re.compile(
+    r"[ \t]*inline Vector4 replaceNaN\(Vector4 a\)\s*\{\s*\n"
+    r".*?"
+    r"[ \t]*return result;\s*\n"
+    r"[ \t]*\}\s*\n",
+    re.S
+)
+
+new_fn = """  inline Vector4 replaceNaN(Vector4 a) {
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    Vector4 result;
+    for (int i = 0; i < 4; i++)
+      result.data[i] = (a.data[i] == a.data[i]) ? a.data[i] : 0.0f;
+    return result;
+#else
+    Vector4 result;
+    __m128 value = _mm_load_ps(a.data);
+    __m128 mask  = _mm_cmpeq_ps(value, value);
+           value = _mm_and_ps(value, mask);
+    _mm_store_ps(result.data, value);
+    return result;
+#endif
+  }
+"""
+
+s2, n = old_fn_re.subn(new_fn, s)
+if n == 0:
+    print("WARNING: replaceNaN not matched, check file")
+else:
+    print(f"util_vector.h patched ({n} replaceNaN)")
+
+p.write_text(s2, encoding="utf-8")
 PY
 
 export PATH="$MINGW:$PATH"
