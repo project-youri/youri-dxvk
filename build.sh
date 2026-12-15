@@ -4,18 +4,16 @@ set -e
 : "${DXVK:?}" "${MINGW:?}" "${OUT:?}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-# Apply upstream patches (only adds the cross file now)
 for p in "$HERE"/patches/*.patch; do
   ( cd "$DXVK" && git apply --check "$p" && git apply "$p" ) || { echo "patch failed: $p" >&2; exit 1; }
 done
 
-# --- Safely patch DXVK sources for ARM64X with Python ---
 python3 - "$DXVK" <<'PY'
 import sys, re, pathlib
 
 dxvk = pathlib.Path(sys.argv[1])
 
-# ================= 1. util_bit.h =================
+# 1. util_bit.h
 p = dxvk / "src/util/util_bit.h"
 s = p.read_text(encoding="utf-8")
 s = s.replace(
@@ -57,7 +55,7 @@ s = s.replace(
 p.write_text(s, encoding="utf-8")
 print("util_bit.h patched")
 
-# ================= 2. util_vector.h =================
+# 2. util_vector.h
 p = dxvk / "src/util/util_vector.h"
 s = p.read_text(encoding="utf-8")
 old_fn_re = re.compile(
@@ -87,7 +85,7 @@ s2, n = old_fn_re.subn(new_fn, s)
 print(f"util_vector.h patched ({n} replaceNaN)")
 p.write_text(s2, encoding="utf-8")
 
-# ================= 3. sync_spinlock.h =================
+# 3. sync_spinlock.h
 p = dxvk / "src/util/sync/sync_spinlock.h"
 s = p.read_text(encoding="utf-8")
 s = s.replace(
@@ -101,7 +99,7 @@ s = s.replace(
 p.write_text(s, encoding="utf-8")
 print("sync_spinlock.h patched")
 
-# ================= 4. config.cpp =================
+# 4. config.cpp
 p = dxvk / "src/util/config/config.cpp"
 s = p.read_text(encoding="utf-8")
 if "#include <algorithm>" not in s:
@@ -114,20 +112,25 @@ if "#include <algorithm>" not in s:
 p.write_text(s, encoding="utf-8")
 print("config.cpp patched")
 
-# ================= 5. d3d9_include.h =================
+# 5. d3d9_include.h
 p = dxvk / "src/d3d9/d3d9_include.h"
 s = p.read_text(encoding="utf-8")
-old_re = re.compile(
-    r"(typedef\s+struct\s+_D3DDEVINFO_RESOURCEMANAGER\s*\{.*?\}\s*D3DDEVINFO_RESOURCEMANAGER\s*;)",
-    re.S
-)
-new = r"#ifndef _D3DDEVINFO_RESOURCEMANAGER\n\1\n#endif"
-s2, n = old_re.subn(new, s)
-if n == 0:
-    print("WARNING: _D3DDEVINFO_RESOURCEMANAGER not matched")
+old = """#ifndef _MSC_VER
+typedef struct _D3DDEVINFO_RESOURCEMANAGER
+{
+  char dummy;
+} D3DDEVINFO_RESOURCEMANAGER, * LPD3DDEVINFO_RESOURCEMANAGER;"""
+new = """#if !defined(_MSC_VER) && !defined(_D3DDEVINFO_RESOURCEMANAGER)
+typedef struct _D3DDEVINFO_RESOURCEMANAGER
+{
+  char dummy;
+} D3DDEVINFO_RESOURCEMANAGER, * LPD3DDEVINFO_RESOURCEMANAGER;"""
+if old in s:
+    s = s.replace(old, new)
+    print("d3d9_include.h patched (guard added)")
 else:
-    print(f"d3d9_include.h patched ({n} guard)")
-p.write_text(s2, encoding="utf-8")
+    print("WARNING: exact block not found")
+p.write_text(s, encoding="utf-8")
 PY
 
 export PATH="$MINGW:$PATH"
