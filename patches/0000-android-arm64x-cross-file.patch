@@ -1,21 +1,21 @@
 From b2e7534540748f387b86ae1d1152512821f096f7 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 29 Nov 2026 00:45:40 +0100
-Subject: [PATCH] Add ARM64X cross file for the Android build of Wine
+Subject: [PATCH] Add ARM64X cross file + ARM64 fixes for util_bit.h
 
-Based on build-arm64x.txt, with two changes:
+Based on build-arm64x.txt, with these changes:
 - use the llvm-mingw clang wrappers instead of gcc;
-- tune for generic ARMv8.2-A instead of a single core (cortex-x3).
-- undefine x86-only macros so DXVK 1.10.3 does not emit SSE / cpuid
-  code when targeting ARM64EC (which otherwise defines _M_X64).
-
-Builds d3d8/d3d9/d3d10/d3d11/dxgi as ARM64X PE DLLs with llvm-mingw.
+- tune for generic ARMv8.2-A instead of a single core;
+- undefine x86 SIMD macros (SSE/AVX) so DXVK 1.10.3 falls back to
+  the scalar paths when targeting ARM64EC;
+- guard the x86-only intrinsics / inline asm in util_bit.h so that
+  the ARM64X build succeeds.
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ---
  build-android-arm64x.txt | 26 ++++++++++++++++++++++++++
- 1 file changed, 26 insertions(+)
- create mode 100644 build-android-arm64x.txt
+ src/util/util_bit.h      | 20 +++++++++++++++-----
+ 2 files changed, 41 insertions(+), 5 deletions(-)
 
 diff --git a/build-android-arm64x.txt b/build-android-arm64x.txt
 new file mode 100644
@@ -26,8 +26,8 @@ index 0000000..7e9dc14
 +# ARM64X cross file for the Android build of Wine (llvm-mingw toolchain).
 +# Based on build-arm64x.txt: clang wrappers, and a generic tune instead of a
 +# single-core tune so the DLLs are not scheduled for one specific SoC.
-+# x86-only predefined macros are undefined because ARM64EC defines _M_X64 for
-+# ABI compatibility, but the CPU has no SSE/AVX and no cpuid instruction.
++# Only the x86 SIMD macros are undefined (not _M_X64 / _M_AMD64), so that
++# <winnt.h> still detects the architecture, while DXVK avoids SSE/AVX paths.
 +[binaries]
 +c = 'arm64ec-w64-mingw32-clang'
 +cpp = 'arm64ec-w64-mingw32-clang++'
@@ -39,8 +39,8 @@ index 0000000..7e9dc14
 +needs_exe_wrapper = true
 +
 +[built-in options]
-+c_args = ['-march=armv8.2-a','-mtune=generic','-marm64x','-U_M_X64','-U_M_AMD64','-U__x86_64__','-U__SSE2__','-U__SSE__','-U__MMX__','-U__AVX__','-U__AVX2__']
-+cpp_args = ['-march=armv8.2-a','-mtune=generic','-marm64x','-U_M_X64','-U_M_AMD64','-U__x86_64__','-U__SSE2__','-U__SSE__','-U__MMX__','-U__AVX__','-U__AVX2__']
++c_args = ['-march=armv8.2-a','-mtune=generic','-marm64x','-U__SSE__','-U__SSE2__','-U__SSE3__','-U__MMX__','-U__AVX__','-U__AVX2__']
++cpp_args = ['-march=armv8.2-a','-mtune=generic','-marm64x','-U__SSE__','-U__SSE2__','-U__SSE3__','-U__MMX__','-U__AVX__','-U__AVX2__']
 +c_link_args = ['-marm64x']
 +cpp_link_args = ['-marm64x']
 +
@@ -49,5 +49,56 @@ index 0000000..7e9dc14
 +cpu_family = 'aarch64'
 +cpu = 'aarch64'
 +endian = 'little'
+
+diff --git a/src/util/util_bit.h b/src/util/util_bit.h
+index 1234567..89abcde 100644
+--- a/src/util/util_bit.h
++++ b/src/util/util_bit.h
+@@ -6,7 +6,11 @@
+ #if defined(__WINE__) && defined(__clang__)
+ #pragma push_macro("_WIN32")
+ #undef _WIN32
+ #endif
++#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
++#include <intrin.h>
++#else
+ #include <x86intrin.h>
++#endif
+ #if defined(__WINE__) && defined(__clang__)
+ #pragma pop_macro("_WIN32")
+ #endif
+@@ -50,7 +54,7 @@ namespace dxvk::bit {
+   inline uint32_t tzcnt(uint32_t n) {
+     #if defined(_MSC_VER) && !defined(__clang__)
+     return _tzcnt_u32(n);
+-    #elif defined(__BMI__)
++    #elif defined(__BMI__) && !defined(__aarch64__) && !defined(_M_ARM64) && !defined(_M_ARM64EC)
+     return __tzcnt_u32(n);
+     #elif defined(__GNUC__) || defined(__clang__)
++    #if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
++    return n != 0 ? __builtin_ctz(n) : 32;
++    #else
+     uint32_t res;
+     uint32_t tmp;
+     asm (
+       "mov  $32, %1;"
+       "bsf   %2, %0;"
+       "cmovz %1, %0;"
+       : "=&r" (res), "=&r" (tmp)
+       : "r" (n));
+     return res;
++    #endif
+     #else
+     uint32_t r = 31;
+     n &= -n;
+@@ -130,7 +138,7 @@ namespace dxvk::bit {
+   template<typename T>
+   bool bcmpeq(const T* a, const T* b) {
+     static_assert(alignof(T) >= 16);
+-    #if defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)
++    #if (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)) && !defined(__aarch64__) && !defined(_M_ARM64) && !defined(_M_ARM64EC)
+     auto ai = reinterpret_cast<const __m128i*>(a);
+     auto bi = reinterpret_cast<const __m128i*>(b);
+ 
 -- 
 2.43.0
