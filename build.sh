@@ -4,6 +4,9 @@ set -e
 : "${DXVK:?}" "${MINGW:?}" "${OUT:?}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 
+# Make sure llvm-mingw tools are on PATH before using them
+export PATH="$MINGW:$PATH"
+
 for p in "$HERE"/patches/*.patch; do
   ( cd "$DXVK" && git apply --check "$p" && git apply "$p" ) || { echo "patch failed: $p" >&2; exit 1; }
 done
@@ -93,7 +96,7 @@ EXPORTS
   vkGetPhysicalDeviceSurfaceFormatsKHR
   vkGetPhysicalDeviceSurfacePresentModesKHR
 DEF
-  arm64ec-w64-mingw32-dlltool -d "$VULKAN_DEF" -l "$VULKAN_LIB"
+  llvm-dlltool -m arm64ec -d "$VULKAN_DEF" -l "$VULKAN_LIB"
   echo "Created ARM64EC vulkan-1 import library: $VULKAN_LIB"
 fi
 export LIBRARY_PATH="$OUT/arm64ec-libs:$LIBRARY_PATH"
@@ -236,7 +239,6 @@ for rel in [
         print(f"{rel} patched (+algorithm)")
 PY
 
-export PATH="$MINGW:$PATH"
 for t in arm64x:build-android-arm64x.txt x64:build-win64.txt x32:build-win32.txt; do
   n=${t%%:*}; f=${t##*:}
   ( cd "$DXVK" && meson setup "$OUT/build-$n" --cross-file "$f" --buildtype release --strip -Denable_d3d9=true -Denable_d3d10=true -Denable_d3d11=true -Denable_dxgi=true -Dbuild_id=false --prefix "$OUT/$n" --bindir "" --libdir "" )
