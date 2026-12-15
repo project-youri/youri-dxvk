@@ -10,12 +10,12 @@ for p in "$HERE"/patches/*.patch; do
   ( cd "$DXVK" && git apply --check "$p" && git apply "$p" ) || { echo "patch failed: $p" >&2; exit 1; }
 done
 
-# --- Create an ARM64EC import library for vulkan-1 if missing ---
+# --- Create an ARM64EC import library for vulkan-1 and replace the stale one ---
 mkdir -p "$OUT/arm64ec-libs"
 VULKAN_DEF="$OUT/arm64ec-libs/vulkan-1.def"
 VULKAN_LIB="$OUT/arm64ec-libs/libvulkan-1.a"
-if [ ! -f "$MINGW/../aarch64-w64-mingw32/lib/libvulkan-1.a" ]; then
-  cat > "$VULKAN_DEF" <<'DEF'
+
+cat > "$VULKAN_DEF" <<'DEF'
 LIBRARY vulkan-1.dll
 EXPORTS
   vkGetInstanceProcAddr
@@ -95,9 +95,18 @@ EXPORTS
   vkGetPhysicalDeviceSurfaceFormatsKHR
   vkGetPhysicalDeviceSurfacePresentModesKHR
 DEF
-  llvm-dlltool -m arm64ec -d "$VULKAN_DEF" -l "$VULKAN_LIB"
-  echo "Created ARM64EC vulkan-1 import library: $VULKAN_LIB"
+
+llvm-dlltool -m arm64ec -d "$VULKAN_DEF" -l "$VULKAN_LIB"
+echo "Created ARM64EC vulkan-1 import library: $VULKAN_LIB"
+
+# Replace the stale vulkan-1.lib inside DXVK's lib32 folder
+if [ -d "$DXVK/lib32" ]; then
+  cp "$VULKAN_LIB" "$DXVK/lib32/vulkan-1.lib"
+  echo "Replaced $DXVK/lib32/vulkan-1.lib with ARM64EC import library"
+else
+  echo "WARNING: $DXVK/lib32 not found, skipping replacement"
 fi
+
 export LIBRARY_PATH="$OUT/arm64ec-libs:$LIBRARY_PATH"
 
 # --- Patch DXVK sources for ARM64X ---
