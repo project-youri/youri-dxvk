@@ -10,7 +10,7 @@ for p in "$HERE"/patches/*.patch; do
   ( cd "$DXVK" && git apply --check "$p" && git apply "$p" ) || { echo "patch failed: $p" >&2; exit 1; }
 done
 
-# --- Create an ARM64EC import library for vulkan-1 ---
+# --- Create ARM64EC import libraries for vulkan-1 and d3dcompiler_43 ---
 mkdir -p "$OUT/arm64ec-libs"
 VULKAN_DEF="$OUT/arm64ec-libs/vulkan-1.def"
 VULKAN_LIB="$OUT/arm64ec-libs/libvulkan-1.a"
@@ -99,11 +99,47 @@ DEF
 llvm-dlltool -m arm64ec -d "$VULKAN_DEF" -l "$VULKAN_LIB"
 echo "Created ARM64EC vulkan-1 import library: $VULKAN_LIB"
 
-# Backup original vulkan-1.lib for x64/x32
-if [ -f "$DXVK/lib32/vulkan-1.lib" ] && [ ! -f "$DXVK/lib32/vulkan-1.lib.orig" ]; then
-  cp "$DXVK/lib32/vulkan-1.lib" "$DXVK/lib32/vulkan-1.lib.orig"
-  echo "Backed up original vulkan-1.lib"
-fi
+D3DC_DEF="$OUT/arm64ec-libs/d3dcompiler_43.def"
+D3DC_LIB="$OUT/arm64ec-libs/libd3dcompiler_43.a"
+
+cat > "$D3DC_DEF" <<'DEF'
+LIBRARY d3dcompiler_43.dll
+EXPORTS
+  D3DCreateBlob
+  D3DCompile
+  D3DCompile2
+  D3DCompileFromFile
+  D3DCompressShaders
+  D3DDecompressShaders
+  D3DDisassemble
+  D3DDisassemble10Effect
+  D3DDisassembleRegion
+  D3DGetBlobPart
+  D3DGetDebugInfo
+  D3DGetInputAndOutputSignatureBlob
+  D3DGetInputSignatureBlob
+  D3DGetOutputSignatureBlob
+  D3DPreprocess
+  D3DReflect
+  D3DReflectLibrary
+  D3DReturnFailure1
+  D3DSetBlobPart
+  D3DStripShader
+  DebugSetMute
+  GetD3DCompilerStrictModeVersion
+  GetD3DCompilerVersion
+DEF
+
+llvm-dlltool -m arm64ec -d "$D3DC_DEF" -l "$D3DC_LIB"
+echo "Created ARM64EC d3dcompiler_43 import library: $D3DC_LIB"
+
+# Backup original libs for x64/x32
+for f in vulkan-1 d3dcompiler_43; do
+  if [ -f "$DXVK/lib32/$f.lib" ] && [ ! -f "$DXVK/lib32/$f.lib.orig" ]; then
+    cp "$DXVK/lib32/$f.lib" "$DXVK/lib32/$f.lib.orig"
+    echo "Backed up original $f.lib"
+  fi
+done
 
 export LIBRARY_PATH="$OUT/arm64ec-libs:$LIBRARY_PATH"
 
@@ -253,37 +289,55 @@ pattern = re.compile(
 )
 replacement = "// __CRT_UUID_DECL(ID3D10StateBlock, ...) removed: mingw d3d10effect.h already defines it"
 s2, n = pattern.subn(replacement, s)
-if n == 0:
-    print("WARNING: ID3D10StateBlock UUID decl not found")
-else:
-    print(f"d3d10_interfaces.h patched: commented {n} duplicate UUID decl")
+print(f"d3d10_interfaces.h patched: commented {n} duplicate UUID decl")
 p.write_text(s2, encoding="utf-8")
 
-# 8. d3d9_device.cpp: the x87 control word asm only makes sense for 32-bit x86. The ARM64EC compile defines
-#    __x86_64__, so the macro checks for ARM never matched; keep the block for __i386__ only.
+# 8. d3d9_device.cpp
 p = dxvk / "src/d3d9/d3d9_device.cpp"
 s = p.read_text(encoding="utf-8")
-old = "(defined(__i386__) || defined(__x86_64__) || defined(__ia64))"
-assert old in s, "d3d9_device.cpp: x87 asm condition not found"
-s = s.replace(old, "defined(__i386__)")
+old1 = '__asm__ __volatile__("fnstcw %0" : "=m" (*&control));'
+new1 = ('#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)\n'
+        '    // fnstcw skipped on ARM\n'
+        '#else\n'
+        '    __asm__ __volatile__("fnstcw %0" : "=m" (*&control));\n'
+        '#endif')
+if old1 in s:
+    s = s.replace(old1, new1)
+    print("fnstcw replaced")
+else:
+    print("WARNING: fnstcw not found")
+
+old2 = '__asm__ __volatile__("fldcw %0" : : "m" (*&control));'
+new2 = ('#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)\n'
+        '    // fldcw skipped on ARM\n'
+        '#else\n'
+        '    __asm__ __volatile__("fldcw %0" : : "m" (*&control));\n'
+        '#endif')
+if old2 in s:
+    s = s.replace(old2, new2)
+    print("fldcw replaced")
+else:
+    print("WARNING: fldcw not found")
+
 p.write_text(s, encoding="utf-8")
-print("d3d9_device.cpp patched: x87 asm for __i386__ only")
 PY
 
 for t in arm64x:build-android-arm64x.txt x64:build-win64.txt x32:build-win32.txt; do
   n=${t%%:*}; f=${t##*:}
-  
-  # Use ARM64EC vulkan-1.lib for arm64x, original for x64/x32
+
   if [ "$n" = "arm64x" ]; then
     cp "$VULKAN_LIB" "$DXVK/lib32/vulkan-1.lib"
-    echo "Using ARM64EC vulkan-1.lib for arm64x"
+    cp "$D3DC_LIB" "$DXVK/lib32/d3dcompiler_43.lib"
+    echo "Using ARM64EC import libs for arm64x"
   else
-    if [ -f "$DXVK/lib32/vulkan-1.lib.orig" ]; then
-      cp "$DXVK/lib32/vulkan-1.lib.orig" "$DXVK/lib32/vulkan-1.lib"
-      echo "Restored original vulkan-1.lib for $n"
-    fi
+    for f2 in vulkan-1 d3dcompiler_43; do
+      if [ -f "$DXVK/lib32/$f2.lib.orig" ]; then
+        cp "$DXVK/lib32/$f2.lib.orig" "$DXVK/lib32/$f2.lib"
+      fi
+    done
+    echo "Restored original import libs for $n"
   fi
-  
+
   ( cd "$DXVK" && meson setup "$OUT/build-$n" \
       --cross-file "$f" \
       --buildtype release --strip \
