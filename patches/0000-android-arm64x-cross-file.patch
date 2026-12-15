@@ -1,5 +1,4 @@
 From b2e7534540748f387b86ae1d1152512821f096f7 Mon Sep 17 00:00:00 2001
-From b2e7534540748f387b86ae1d1152512821f096f7 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 29 Nov 2026 00:45:40 +0100
 Subject: [PATCH] Add ARM64X cross file for the Android build of Wine
@@ -12,7 +11,6 @@ Builds d3d8/d3d9/d3d10/d3d11/dxgi as ARM64X PE DLLs with llvm-mingw.
 Not yet tested inside Wine on a device.
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01GN9DEYrDAbUVUSLDgVrbvr
 ---
  build-android-arm64x.txt | 24 ++++++++++++++++++++++++
  1 file changed, 24 insertions(+)
@@ -50,3 +48,4 @@ index 0000000..7e9dc14
 +endian = 'little'
 -- 
 2.43.0
+
