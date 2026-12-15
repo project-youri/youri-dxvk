@@ -10,7 +10,7 @@ for p in "$HERE"/patches/*.patch; do
   ( cd "$DXVK" && git apply --check "$p" && git apply "$p" ) || { echo "patch failed: $p" >&2; exit 1; }
 done
 
-# --- Create an ARM64EC import library for vulkan-1 and replace the stale one ---
+# --- Create an ARM64EC import library for vulkan-1 ---
 mkdir -p "$OUT/arm64ec-libs"
 VULKAN_DEF="$OUT/arm64ec-libs/vulkan-1.def"
 VULKAN_LIB="$OUT/arm64ec-libs/libvulkan-1.a"
@@ -99,12 +99,10 @@ DEF
 llvm-dlltool -m arm64ec -d "$VULKAN_DEF" -l "$VULKAN_LIB"
 echo "Created ARM64EC vulkan-1 import library: $VULKAN_LIB"
 
-# Replace the stale vulkan-1.lib inside DXVK's lib32 folder
-if [ -d "$DXVK/lib32" ]; then
-  cp "$VULKAN_LIB" "$DXVK/lib32/vulkan-1.lib"
-  echo "Replaced $DXVK/lib32/vulkan-1.lib with ARM64EC import library"
-else
-  echo "WARNING: $DXVK/lib32 not found, skipping replacement"
+# Backup original vulkan-1.lib for x64/x32
+if [ -f "$DXVK/lib32/vulkan-1.lib" ] && [ ! -f "$DXVK/lib32/vulkan-1.lib.orig" ]; then
+  cp "$DXVK/lib32/vulkan-1.lib" "$DXVK/lib32/vulkan-1.lib.orig"
+  echo "Backed up original vulkan-1.lib"
 fi
 
 export LIBRARY_PATH="$OUT/arm64ec-libs:$LIBRARY_PATH"
@@ -260,10 +258,50 @@ if n == 0:
 else:
     print(f"d3d10_interfaces.h patched: commented {n} duplicate UUID decl")
 p.write_text(s2, encoding="utf-8")
+
+# 8. d3d9_device.cpp
+p = dxvk / "src/d3d9/d3d9_device.cpp"
+s = p.read_text(encoding="utf-8")
+old_block_re = re.compile(
+    r'__asm__ __volatile__\("fnstcw %0" : "=m" \(\*&control\)\);\s*\n\s*.*?__asm__ __volatile__\("fldcw %0" : : "m" \(\*&control\)\);',
+    re.S
+)
+new_block = """#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    // x87 FPU control word is not available on ARM; skip
+#else
+    __asm__ __volatile__("fnstcw %0" : "=m" (*&control));
+    __asm__ __volatile__("fldcw %0" : : "m" (*&control));
+#endif"""
+s2, n = old_block_re.subn(new_block, s)
+if n == 0:
+    s = s.replace(
+        '__asm__ __volatile__("fnstcw %0" : "=m" (*&control));',
+        '#if !defined(__aarch64__) && !defined(_M_ARM64) && !defined(_M_ARM64EC)\n    __asm__ __volatile__("fnstcw %0" : "=m" (*&control));\n#endif'
+    )
+    s = s.replace(
+        '__asm__ __volatile__("fldcw %0" : : "m" (*&control));',
+        '#if !defined(__aarch64__) && !defined(_M_ARM64) && !defined(_M_ARM64EC)\n    __asm__ __volatile__("fldcw %0" : : "m" (*&control));\n#endif'
+    )
+    print("d3d9_device.cpp patched (fallback: individual asm lines)")
+else:
+    print(f"d3d9_device.cpp patched ({n} asm block)")
+p.write_text(s, encoding="utf-8")
 PY
 
 for t in arm64x:build-android-arm64x.txt x64:build-win64.txt x32:build-win32.txt; do
   n=${t%%:*}; f=${t##*:}
+  
+  # Use ARM64EC vulkan-1.lib for arm64x, original for x64/x32
+  if [ "$n" = "arm64x" ]; then
+    cp "$VULKAN_LIB" "$DXVK/lib32/vulkan-1.lib"
+    echo "Using ARM64EC vulkan-1.lib for arm64x"
+  else
+    if [ -f "$DXVK/lib32/vulkan-1.lib.orig" ]; then
+      cp "$DXVK/lib32/vulkan-1.lib.orig" "$DXVK/lib32/vulkan-1.lib"
+      echo "Restored original vulkan-1.lib for $n"
+    fi
+  fi
+  
   ( cd "$DXVK" && meson setup "$OUT/build-$n" \
       --cross-file "$f" \
       --buildtype release --strip \
