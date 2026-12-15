@@ -4,7 +4,6 @@ set -e
 : "${DXVK:?}" "${MINGW:?}" "${OUT:?}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-# Make sure llvm-mingw tools are on PATH before using them
 export PATH="$MINGW:$PATH"
 
 for p in "$HERE"/patches/*.patch; do
@@ -241,6 +240,13 @@ PY
 
 for t in arm64x:build-android-arm64x.txt x64:build-win64.txt x32:build-win32.txt; do
   n=${t%%:*}; f=${t##*:}
-  ( cd "$DXVK" && meson setup "$OUT/build-$n" --cross-file "$f" --buildtype release --strip -Denable_d3d9=true -Denable_d3d10=true -Denable_d3d11=true -Denable_dxgi=true -Dbuild_id=false --prefix "$OUT/$n" --bindir "" --libdir "" )
+  ( cd "$DXVK" && meson setup "$OUT/build-$n" \
+      --cross-file "$f" \
+      --buildtype release --strip \
+      -Denable_d3d9=true -Denable_d3d10=true -Denable_d3d11=true -Denable_dxgi=true \
+      -Dbuild_id=false \
+      -Dc_link_args="-L$OUT/arm64ec-libs" \
+      -Dcpp_link_args="-L$OUT/arm64ec-libs" \
+      --prefix "$OUT/$n" --bindir "" --libdir "" )
   ninja -C "$OUT/build-$n" install
 done
