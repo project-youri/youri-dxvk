@@ -245,6 +245,21 @@ for rel in [
         s = "".join(lines)
         p.write_text(s, encoding="utf-8")
         print(f"{rel} patched (+algorithm)")
+
+# 7. d3d10_interfaces.h
+p = dxvk / "src/d3d10/d3d10_interfaces.h"
+s = p.read_text(encoding="utf-8")
+pattern = re.compile(
+    r"^__CRT_UUID_DECL\(ID3D10StateBlock,.*?\);",
+    re.M | re.S
+)
+replacement = "// __CRT_UUID_DECL(ID3D10StateBlock, ...) removed: mingw d3d10effect.h already defines it"
+s2, n = pattern.subn(replacement, s)
+if n == 0:
+    print("WARNING: ID3D10StateBlock UUID decl not found")
+else:
+    print(f"d3d10_interfaces.h patched: commented {n} duplicate UUID decl")
+p.write_text(s2, encoding="utf-8")
 PY
 
 for t in arm64x:build-android-arm64x.txt x64:build-win64.txt x32:build-win32.txt; do
