@@ -11,7 +11,7 @@ for p in "$HERE"/patches/*.patch; do
   ( cd "$DXVK" && git apply --check "$p" && git apply "$p" ) || { echo "patch failed: $p" >&2; exit 1; }
 done
 
-# --- Safely patch util_bit.h & util_vector.h for ARM64X with Python ---
+# --- Safely patch DXVK sources for ARM64X with Python ---
 python3 - "$DXVK" <<'PY'
 import sys, re, pathlib
 
@@ -95,11 +95,42 @@ new_fn = """  inline Vector4 replaceNaN(Vector4 a) {
 
 s2, n = old_fn_re.subn(new_fn, s)
 if n == 0:
-    print("WARNING: replaceNaN not matched, check file")
+    print("WARNING: replaceNaN not matched")
 else:
     print(f"util_vector.h patched ({n} replaceNaN)")
 
 p.write_text(s2, encoding="utf-8")
+
+# ================= 3. sync_spinlock.h =================
+p = dxvk / "src/util/sync/sync_spinlock.h"
+s = p.read_text(encoding="utf-8")
+
+s = s.replace(
+    "_mm_pause();",
+    "#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)\n"
+    "    __asm__ __volatile__(\"yield\" ::: \"memory\");\n"
+    "#else\n"
+    "    _mm_pause();\n"
+    "#endif"
+)
+
+p.write_text(s, encoding="utf-8")
+print("sync_spinlock.h patched")
+
+# ================= 4. config.cpp =================
+p = dxvk / "src/util/config/config.cpp"
+s = p.read_text(encoding="utf-8")
+
+if "#include <algorithm>" not in s:
+    lines = s.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if line.startswith("#include"):
+            lines.insert(i, "#include <algorithm>\n")
+            break
+    s = "".join(lines)
+
+p.write_text(s, encoding="utf-8")
+print("config.cpp patched")
 PY
 
 export PATH="$MINGW:$PATH"
