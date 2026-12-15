@@ -8,15 +8,105 @@ for p in "$HERE"/patches/*.patch; do
   ( cd "$DXVK" && git apply --check "$p" && git apply "$p" ) || { echo "patch failed: $p" >&2; exit 1; }
 done
 
+# --- Create an ARM64EC import library for vulkan-1 if missing ---
+mkdir -p "$OUT/arm64ec-libs"
+VULKAN_DEF="$OUT/arm64ec-libs/vulkan-1.def"
+VULKAN_LIB="$OUT/arm64ec-libs/libvulkan-1.a"
+if [ ! -f "$MINGW/../aarch64-w64-mingw32/lib/libvulkan-1.a" ]; then
+  cat > "$VULKAN_DEF" <<'DEF'
+LIBRARY vulkan-1.dll
+EXPORTS
+  vkGetInstanceProcAddr
+  vkGetDeviceProcAddr
+  vkCreateInstance
+  vkDestroyInstance
+  vkEnumeratePhysicalDevices
+  vkGetPhysicalDeviceProperties
+  vkGetPhysicalDeviceFeatures
+  vkGetPhysicalDeviceQueueFamilyProperties
+  vkCreateDevice
+  vkDestroyDevice
+  vkGetDeviceQueue
+  vkQueueSubmit
+  vkQueueWaitIdle
+  vkDeviceWaitIdle
+  vkAllocateMemory
+  vkFreeMemory
+  vkMapMemory
+  vkUnmapMemory
+  vkCreateBuffer
+  vkDestroyBuffer
+  vkCreateImage
+  vkDestroyImage
+  vkCreateImageView
+  vkDestroyImageView
+  vkCreateShaderModule
+  vkDestroyShaderModule
+  vkCreatePipelineLayout
+  vkDestroyPipelineLayout
+  vkCreateGraphicsPipelines
+  vkCreateComputePipelines
+  vkDestroyPipeline
+  vkCreateDescriptorSetLayout
+  vkDestroyDescriptorSetLayout
+  vkCreateDescriptorPool
+  vkDestroyDescriptorPool
+  vkAllocateDescriptorSets
+  vkUpdateDescriptorSets
+  vkCreateCommandPool
+  vkDestroyCommandPool
+  vkAllocateCommandBuffers
+  vkBeginCommandBuffer
+  vkEndCommandBuffer
+  vkCmdBeginRenderPass
+  vkCmdEndRenderPass
+  vkCmdBindPipeline
+  vkCmdBindDescriptorSets
+  vkCmdDraw
+  vkCmdDrawIndexed
+  vkCreateFence
+  vkDestroyFence
+  vkWaitForFences
+  vkResetFences
+  vkCreateSemaphore
+  vkDestroySemaphore
+  vkCreateSampler
+  vkDestroySampler
+  vkCreateFramebuffer
+  vkDestroyFramebuffer
+  vkCreateRenderPass
+  vkDestroyRenderPass
+  vkCreateQueryPool
+  vkDestroyQueryPool
+  vkGetQueryPoolResults
+  vkCmdResetQueryPool
+  vkCmdWriteTimestamp
+  vkCreateSwapchainKHR
+  vkDestroySwapchainKHR
+  vkGetSwapchainImagesKHR
+  vkAcquireNextImageKHR
+  vkQueuePresentKHR
+  vkCreateWin32SurfaceKHR
+  vkDestroySurfaceKHR
+  vkGetPhysicalDeviceSurfaceSupportKHR
+  vkGetPhysicalDeviceSurfaceCapabilitiesKHR
+  vkGetPhysicalDeviceSurfaceFormatsKHR
+  vkGetPhysicalDeviceSurfacePresentModesKHR
+DEF
+  arm64ec-w64-mingw32-dlltool -d "$VULKAN_DEF" -l "$VULKAN_LIB"
+  echo "Created ARM64EC vulkan-1 import library: $VULKAN_LIB"
+fi
+export LIBRARY_PATH="$OUT/arm64ec-libs:$LIBRARY_PATH"
+
+# --- Patch DXVK sources for ARM64X ---
 python3 - "$DXVK" <<'PY'
 import sys, re, pathlib
 
 dxvk = pathlib.Path(sys.argv[1])
 
-# ================= 1. util_bit.h =================
+# 1. util_bit.h
 p = dxvk / "src/util/util_bit.h"
 s = p.read_text(encoding="utf-8")
-
 s = s.replace(
     "#include <x86intrin.h>",
     "#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)\n"
@@ -25,12 +115,10 @@ s = s.replace(
     "#include <x86intrin.h>\n"
     "#endif"
 )
-
 s = s.replace(
     "#elif defined(__BMI__)",
     "#elif defined(__BMI__) && !defined(__aarch64__) && !defined(_M_ARM64) && !defined(_M_ARM64EC)"
 )
-
 s = re.sub(
     r"(#elif defined\(__GNUC__\) \|\| defined\(__clang__\)\s*\n)(\s*)uint32_t res;.*?return res;",
     lambda m: (
@@ -51,19 +139,16 @@ s = re.sub(
     ),
     s, flags=re.S
 )
-
 s = s.replace(
     "#if defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)\n    auto ai = reinterpret_cast<const __m128i*>(a);",
     "#if (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)) && !defined(__aarch64__) && !defined(_M_ARM64) && !defined(_M_ARM64EC)\n    auto ai = reinterpret_cast<const __m128i*>(a);"
 )
-
 p.write_text(s, encoding="utf-8")
 print("util_bit.h patched")
 
-# ================= 2. util_vector.h =================
+# 2. util_vector.h
 p = dxvk / "src/util/util_vector.h"
 s = p.read_text(encoding="utf-8")
-
 old_fn_re = re.compile(
     r"[ \t]*inline Vector4 replaceNaN\(Vector4 a\)\s*\{\s*\n"
     r".*?"
@@ -71,7 +156,6 @@ old_fn_re = re.compile(
     r"[ \t]*\}\s*\n",
     re.S
 )
-
 new_fn = """  inline Vector4 replaceNaN(Vector4 a) {
 #if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
     Vector4 result;
@@ -88,15 +172,13 @@ new_fn = """  inline Vector4 replaceNaN(Vector4 a) {
 #endif
   }
 """
-
 s2, n = old_fn_re.subn(new_fn, s)
 print(f"util_vector.h patched ({n} replaceNaN)")
 p.write_text(s2, encoding="utf-8")
 
-# ================= 3. sync_spinlock.h =================
+# 3. sync_spinlock.h
 p = dxvk / "src/util/sync/sync_spinlock.h"
 s = p.read_text(encoding="utf-8")
-
 s = s.replace(
     "_mm_pause();",
     "#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)\n"
@@ -105,14 +187,12 @@ s = s.replace(
     "    _mm_pause();\n"
     "#endif"
 )
-
 p.write_text(s, encoding="utf-8")
 print("sync_spinlock.h patched")
 
-# ================= 4. config.cpp =================
+# 4. config.cpp
 p = dxvk / "src/util/config/config.cpp"
 s = p.read_text(encoding="utf-8")
-
 if "#include <algorithm>" not in s:
     lines = s.splitlines(keepends=True)
     for i, line in enumerate(lines):
@@ -120,33 +200,21 @@ if "#include <algorithm>" not in s:
             lines.insert(i, "#include <algorithm>\n")
             break
     s = "".join(lines)
-
 p.write_text(s, encoding="utf-8")
 print("config.cpp patched")
 
-# ================= 5. d3d9_include.h =================
+# 5. d3d9_include.h
 p = dxvk / "src/d3d9/d3d9_include.h"
 s = p.read_text(encoding="utf-8")
-
-# Remove the DXVK-side definition of _D3DDEVINFO_RESOURCEMANAGER,
-# since llvm-mingw's d3d9types.h already provides it.
 pattern = re.compile(
     r"typedef\s+struct\s+_D3DDEVINFO_RESOURCEMANAGER\s*\{.*?\}\s*D3DDEVINFO_RESOURCEMANAGER\s*,\s*\*\s*LPD3DDEVINFO_RESOURCEMANAGER\s*;",
     re.S
 )
-
-def _remove(m):
-    return "/* removed: mingw d3d9types.h provides _D3DDEVINFO_RESOURCEMANAGER */"
-
-s2, n = pattern.subn(_remove, s)
-if n == 0:
-    print("WARNING: _D3DDEVINFO_RESOURCEMANAGER block not found")
-else:
-    print(f"d3d9_include.h patched: removed {n} duplicate typedef")
-
+s2, n = pattern.subn("/* removed: mingw d3d9types.h provides _D3DDEVINFO_RESOURCEMANAGER */", s)
+print(f"d3d9_include.h patched: removed {n} duplicate typedef")
 p.write_text(s2, encoding="utf-8")
 
-# ================= 6. dxso_options + dxso_common =================
+# 6. dxso_options + dxso_common
 for rel in [
     "src/dxso/dxso_options.cpp",
     "src/dxso/dxso_options.h",
