@@ -1,4 +1,5 @@
 From b2e7534540748f387b86ae1d1152512821f096f7 Mon Sep 17 00:00:00 2001
+From b2e7534540748f387b86ae1d1152512821f096f7 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 29 Nov 2026 00:45:40 +0100
 Subject: [PATCH] Add ARM64X cross file for the Android build of Wine
@@ -49,4 +50,3 @@ index 0000000..7e9dc14
 +endian = 'little'
 -- 
 2.43.0
-
