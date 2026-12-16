@@ -1,13 +1,17 @@
-name: Sync upstream DXVK and release
+name: Sync upstream DXVK
 
+# Weekly (Mondays): if doitsujin/dxvk moved, opens or updates a pull request that bumps
+# UPSTREAM. Nothing is built or published automatically; merging the PR only moves the pin.
+# To build and publish the pinned DXVK, run this workflow manually with force = true.
 on:
   schedule: [{cron: '47 3 * * 1'}]   # weekly, Mondays
   workflow_dispatch:
     inputs:
-      force: {description: 'Rebuild even if upstream did not change', type: boolean, default: false}
+      force: {description: 'Build and publish a release for the pinned UPSTREAM now', type: boolean, default: false}
 
 permissions:
   contents: write
+  pull-requests: write
   issues: write
 
 env:
@@ -23,40 +27,60 @@ jobs:
         id: up
         run: |
           NEW=$(git ls-remote https://github.com/doitsujin/dxvk HEAD | cut -f1)
+          OLD=$(cat UPSTREAM 2>/dev/null || true)
           echo "new=$NEW" >> "$GITHUB_OUTPUT"
-          if [ ! -f UPSTREAM ] || [ "$NEW" != "$(cat UPSTREAM)" ] || [ "${{ inputs.force }}" = "true" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+          echo "old=$OLD" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" = "true" ]; then
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          elif [ -n "$NEW" ] && [ "$NEW" != "$OLD" ]; then
+            echo "mode=pr" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open pull request with the pin bump
+        if: steps.up.outputs.mode == 'pr'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          NEW=${{ steps.up.outputs.new }}; OLD=${{ steps.up.outputs.old }}
+          BR="sync/dxvk"
+          BODY="doitsujin/dxvk: $OLD -> $NEW. Merging only moves the pin; run this workflow with force = true to build and publish."
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BR"
+          echo "$NEW" > UPSTREAM
+          git commit -am "Track upstream DXVK $NEW" || true
+          git push -f origin "$BR"
+          gh pr create --base main --head "$BR" --title "Track upstream DXVK $NEW" --body "$BODY" || gh pr edit "$BR" --body "$BODY"
 
       - name: Host packages
-        if: steps.up.outputs.changed == 'true'
+        if: steps.up.outputs.mode == 'release'
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build python3-pip glslang-tools xz-utils pkg-config
           sudo pip3 install --break-system-packages --upgrade meson
 
       - name: llvm-mingw
-        if: steps.up.outputs.changed == 'true'
+        if: steps.up.outputs.mode == 'release'
         run: |
           curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_TAG}/llvm-mingw-${LLVM_MINGW_TAG}-ucrt-ubuntu-22.04-x86_64.tar.xz" | tar xJ -C "$RUNNER_TEMP"
           echo "MINGW=$(echo $RUNNER_TEMP/llvm-mingw-*/bin)" >> "$GITHUB_ENV"
 
       - name: Fetch upstream, patch, build
-        if: steps.up.outputs.changed == 'true'
+        if: steps.up.outputs.mode == 'release'
         run: |
+          PIN=$(cat UPSTREAM)
           git clone https://github.com/doitsujin/dxvk "$RUNNER_TEMP/dxvk-src"
-          git -C "$RUNNER_TEMP/dxvk-src" checkout "${{ steps.up.outputs.new }}"
+          git -C "$RUNNER_TEMP/dxvk-src" checkout "$PIN"
           git -C "$RUNNER_TEMP/dxvk-src" submodule update --init --depth 1 --recursive
           DXVK="$RUNNER_TEMP/dxvk-src" OUT="$RUNNER_TEMP/dxvk-out" ./build.sh
           tar -C "$RUNNER_TEMP/dxvk-out" -cJf dxvk-android.tar.xz arm64x x64 x32
 
-      - name: Publish release and bump UPSTREAM
-        if: steps.up.outputs.changed == 'true'
+      - name: Publish release
+        if: steps.up.outputs.mode == 'release'
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
-          TAG="dxvk-$(date +%Y%m%d)-$(echo ${{ steps.up.outputs.new }} | cut -c1-7)"
-          echo "${{ steps.up.outputs.new }}" > UPSTREAM
-          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "Track upstream DXVK ${{ steps.up.outputs.new }}" || true
-          git push origin HEAD:${{ github.ref_name }}
-          gh release create "$TAG" dxvk-android.tar.xz --title "DXVK $TAG" --notes "doitsujin/dxvk @ ${{ steps.up.outputs.new }} + youri patches"
+          PIN=$(cat UPSTREAM)
+          TAG="dxvk-$(date +%Y%m%d)-$(echo "$PIN" | cut -c1-7)"
+          gh release create "$TAG" dxvk-android.tar.xz --title "DXVK $TAG" --notes "doitsujin/dxvk @ $PIN + youri patches"
 
       - name: Open issue on failure
         if: failure()
