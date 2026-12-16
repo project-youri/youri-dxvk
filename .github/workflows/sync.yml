@@ -22,7 +22,7 @@ jobs:
       - name: Find upstream head
         id: up
         run: |
-          NEW=e4fd5e9e8d335e8a2c0814829207cbd421f7e40e
+          NEW=$(git ls-remote https://github.com/doitsujin/dxvk HEAD | cut -f1)
           echo "new=$NEW" >> "$GITHUB_OUTPUT"
           if [ ! -f UPSTREAM ] || [ "$NEW" != "$(cat UPSTREAM)" ] || [ "${{ inputs.force }}" = "true" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
 
