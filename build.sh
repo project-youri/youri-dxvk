@@ -280,17 +280,20 @@ for rel in [
         p.write_text(s, encoding="utf-8")
         print(f"{rel} patched (+algorithm)")
 
-# 7. d3d10_interfaces.h
+# 7. d3d10_interfaces.h (removed in newer upstream)
 p = dxvk / "src/d3d10/d3d10_interfaces.h"
-s = p.read_text(encoding="utf-8")
-pattern = re.compile(
-    r"^__CRT_UUID_DECL\(ID3D10StateBlock,.*?\);",
-    re.M | re.S
-)
-replacement = "// __CRT_UUID_DECL(ID3D10StateBlock, ...) removed: mingw d3d10effect.h already defines it"
-s2, n = pattern.subn(replacement, s)
-print(f"d3d10_interfaces.h patched: commented {n} duplicate UUID decl")
-p.write_text(s2, encoding="utf-8")
+if p.exists():
+    s = p.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"^__CRT_UUID_DECL\(ID3D10StateBlock,.*?\);",
+        re.M | re.S
+    )
+    replacement = "// __CRT_UUID_DECL(ID3D10StateBlock, ...) removed: mingw d3d10effect.h already defines it"
+    s2, n = pattern.subn(replacement, s)
+    print(f"d3d10_interfaces.h patched: commented {n} duplicate UUID decl")
+    p.write_text(s2, encoding="utf-8")
+else:
+    print("d3d10_interfaces.h not in this upstream, skipped")
 
 # 8. d3d9_device.cpp
 p = dxvk / "src/d3d9/d3d9_device.cpp"
