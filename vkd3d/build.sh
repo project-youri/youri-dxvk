@@ -6,12 +6,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 export PATH="$MINGW:$PATH"
 
-for p in "$HERE"/patches/*.patch; do
-  if git -C "$VKD3D" apply --reverse --check "$p" 2>/dev/null; then
-    continue  # already applied
-  fi
-  git -C "$VKD3D" apply "$p" || { echo "patch failed: $p" >&2; exit 1; }
-done
+sh "$HERE/../droiddeck.sh" "$VKD3D" tools/vkd3d-proton/patches '0*.patch' "$HERE/droiddeck.skip" "${REPORT:-$OUT.droiddeck.txt}"
 
 # upstream tunes the ARM64X build for one core; keep it generic
 sed -i 's/-mtune=cortex-x3/-mtune=generic/g' "$VKD3D/build-arm64x.txt"

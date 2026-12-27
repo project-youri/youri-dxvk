@@ -5,8 +5,8 @@ name: Build vkd3d-proton (Direct3D 12)
 on:
   push:
     branches: [main]
-    paths: ['vkd3d/**', '.github/workflows/vkd3d.yml']
-  schedule: [{cron: '17 5 * * 1'}]   # weekly, Mondays
+    paths: ['vkd3d/**', 'droiddeck.sh', '.github/workflows/vkd3d.yml']
+  schedule: [{cron: '17 5 * * *'}]   # daily: a new vkd3d-proton release or new DroidDeck patches
   workflow_dispatch:
 
 permissions:
@@ -28,8 +28,10 @@ jobs:
         run: |
           TAG=$(git ls-remote --tags --refs https://github.com/HansKristian-Work/vkd3d-proton 'v*' | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+(\.[0-9]+)*$' | sort -V | tail -1)
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          DD=$(sh ./droiddeck.sh --hash tools/vkd3d-proton/patches)
+          echo "dd=$DD" >> "$GITHUB_OUTPUT"
           HAVE=$(gh release view vkd3d --repo "$GITHUB_REPOSITORY" --json name -q .name 2>/dev/null || true)
-          if [ "${{ github.event_name }}" != "schedule" ] || [ "$HAVE" != "vkd3d-proton $TAG" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; fi
+          if [ "${{ github.event_name }}" != "schedule" ] || [ "$HAVE" != "vkd3d-proton $TAG" ] || [ "$DD" != "$(cat vkd3d/DROIDDECK 2>/dev/null)" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Host packages
         if: steps.up.outputs.go == 'true'
@@ -47,7 +49,7 @@ jobs:
         if: steps.up.outputs.go == 'true'
         run: |
           git clone --recursive --branch "${{ steps.up.outputs.tag }}" https://github.com/HansKristian-Work/vkd3d-proton "$RUNNER_TEMP/vkd3d-src"
-          VKD3D="$RUNNER_TEMP/vkd3d-src" OUT="$RUNNER_TEMP/vkd3d-out" ./vkd3d/build.sh
+          REPORT="$RUNNER_TEMP/droiddeck.txt" VKD3D="$RUNNER_TEMP/vkd3d-src" OUT="$RUNNER_TEMP/vkd3d-out" ./vkd3d/build.sh
           cp "$RUNNER_TEMP/vkd3d-src/COPYING" "$RUNNER_TEMP/vkd3d-src/LICENSE" "$RUNNER_TEMP/vkd3d-out/"
           tar -C "$RUNNER_TEMP/vkd3d-out" -cJf vkd3d-android.tar.xz arm64x x64 x32 COPYING LICENSE
 
@@ -58,7 +60,10 @@ jobs:
           TITLE="vkd3d-proton ${{ steps.up.outputs.tag }}"
           gh release view vkd3d >/dev/null 2>&1 || gh release create vkd3d --latest=false --title "$TITLE" --notes "Direct3D 12 for Winedroid."
           gh release upload vkd3d vkd3d-android.tar.xz --clobber
-          gh release edit vkd3d --latest=false --title "$TITLE" --notes "HansKristian-Work/vkd3d-proton ${{ steps.up.outputs.tag }} + vkd3d/patches"
+          gh release edit vkd3d --latest=false --title "$TITLE" --notes "HansKristian-Work/vkd3d-proton ${{ steps.up.outputs.tag }}$(printf '\n\n'; cat "$RUNNER_TEMP/droiddeck.txt")"
+          echo "${{ steps.up.outputs.dd }}" > vkd3d/DROIDDECK
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vkd3d/DROIDDECK && git commit -q -m "vkd3d: built with the current DroidDeck patches" && git pull -q --rebase origin ${{ github.ref_name }} && git push -q origin HEAD:${{ github.ref_name }} || true
 
       - name: Open issue on failure
         if: failure()

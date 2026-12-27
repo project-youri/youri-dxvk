@@ -14,6 +14,8 @@ for p in "$HERE"/patches/*.patch; do
   git -C "$DXVK" apply "$p" || { echo "patch failed: $p" >&2; exit 1; }
 done
 
+sh "$HERE/droiddeck.sh" "$DXVK" tools/dxvk/patches '0*.patch' "$HERE/droiddeck.skip" "${REPORT:-$OUT.droiddeck.txt}"
+
 for t in arm64x:build-android-arm64x.txt x64:build-win64.txt x32:build-win32.txt; do
   n=${t%%:*}; f=${t##*:}
   ( cd "$DXVK" && meson setup "$OUT/build-$n" \
