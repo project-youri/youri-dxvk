@@ -1,1 +1,4 @@
 # patches for this build that DroidDeck has but we do not take
+# rewritten for the current source in ported/
+0011-keyed-mutex-without-fence.patch
+0013-check-direct3d-bc-formats.patch

@@ -15,6 +15,9 @@ for p in "$HERE"/patches/*.patch; do
 done
 
 sh "$HERE/droiddeck.sh" "$DXVK" tools/dxvk/patches '0*.patch' "$HERE/droiddeck.skip" "${REPORT:-$OUT.droiddeck.txt}"
+for p in "$HERE"/ported/*.patch; do
+  if git -C "$DXVK" apply --whitespace=nowarn "$p"; then echo "ported: ${p##*/}"; else echo "ported, did not fit: ${p##*/}"; fi >> "${REPORT:-$OUT.droiddeck.txt}"
+done
 
 for t in arm64x:build-android-arm64x.txt x64:build-win64.txt x32:build-win32.txt; do
   n=${t%%:*}; f=${t##*:}

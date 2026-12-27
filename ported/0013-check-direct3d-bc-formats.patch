@@ -1,0 +1,55 @@
+Ported to the current source from DroidDeck (GPL-3.0), dxvk/patches/0013-check-direct3d-bc-formats.patch.
+
+diff --git a/src/dxvk/dxvk_device_info.cpp b/src/dxvk/dxvk_device_info.cpp
+index 12580480..9a322dac 100644
+--- a/src/dxvk/dxvk_device_info.cpp
++++ b/src/dxvk/dxvk_device_info.cpp
+@@ -121,6 +121,17 @@ namespace dxvk {
+     initQueueProperties(instance, adapter, deviceInfo);
+     initMemoryProperties(instance, adapter);
+ 
++    m_hasBcFormats = true;
++    for (uint32_t value = VK_FORMAT_BC1_RGBA_UNORM_BLOCK; value <= VK_FORMAT_BC7_SRGB_BLOCK; value++) {
++      VkFormatProperties properties = { };
++      vk->vkGetPhysicalDeviceFormatProperties(adapter, VkFormat(value), &properties);
++      constexpr VkFormatFeatureFlags required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
++        | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT
++        | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
++      if ((properties.optimalTilingFeatures & required) != required)
++        m_hasBcFormats = false;
++    }
++
+     disableUnusedFeatures(instance, safeMode);
+ 
+     enableFeaturesAndExtensions();
+@@ -809,6 +820,9 @@ namespace dxvk {
+       }
+     }
+ 
++    if (!m_hasBcFormats)
++      return std::string("Device does not support the BC formats required by Direct3D");
++
+     if (!m_featuresEnabled.extDescriptorHeap.descriptorHeap && m_properties.core.properties.limits.maxPushConstantsSize < MaxTotalPushDataSize)
+       return str::format("Device does not support ", MaxTotalPushDataSize, " of push data");
+ 
+@@ -910,7 +924,7 @@ namespace dxvk {
+       ENABLE_FEATURE(core.features, shaderResourceResidency, false),
+       ENABLE_FEATURE(core.features, shaderResourceMinLod, false),
+       ENABLE_FEATURE(core.features, tessellationShader, false),
+-      ENABLE_FEATURE(core.features, textureCompressionBC, true),
++      ENABLE_FEATURE(core.features, textureCompressionBC, false),
+       ENABLE_FEATURE(core.features, variableMultisampleRate, false),
+       ENABLE_FEATURE(core.features, vertexPipelineStoresAndAtomics, false),
+       ENABLE_FEATURE(core.features, wideLines, false),
+diff --git a/src/dxvk/dxvk_device_info.h b/src/dxvk/dxvk_device_info.h
+index 5776f3c5..f4f6eca2 100644
+--- a/src/dxvk/dxvk_device_info.h
++++ b/src/dxvk/dxvk_device_info.h
+@@ -399,6 +399,7 @@ namespace dxvk {
+ 
+     DxvkDeviceQueueMapping                m_queueMapping = { };
+ 
++    bool                                  m_hasBcFormats = false;
+     bool                                  m_hasMeshShader = false;
+     bool                                  m_hasMeshShaderDerivatives = false;
+     bool                                  m_hasFmask = false;

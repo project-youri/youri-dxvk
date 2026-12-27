@@ -17,3 +17,5 @@ Each build fetches the current patches from [DroidDeck](https://github.com/Droid
 ## Direct3D 12
 
 `vkd3d/` builds [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) (LGPL-2.1) with the current DroidDeck patches and publishes it as the `vkd3d` release (`vkd3d-android.tar.xz`).
+
+`ported/` holds DroidDeck patches rewritten by hand for the current source (GPL-3.0, origin named at the top of each file). They are applied after the fetched ones.
