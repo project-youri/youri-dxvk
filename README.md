@@ -9,3 +9,7 @@ This repository holds **no copy of DXVK**, only our changes:
 - `.github/workflows/sync.yml` — weekly: take upstream [doitsujin/dxvk](https://github.com/doitsujin/dxvk) `master`, apply the patches, build, publish a Release (`dxvk-android.tar.xz`); opens an issue if a patch stops applying.
 
 DXVK is zlib-licensed (see `LICENSE`).
+
+## Patches from DroidDeck
+
+0002, 0014, 0018 and 0019 come from DroidDeck (tools/dxvk/patches, GPL-3.0). The authors are named in the patch files.
