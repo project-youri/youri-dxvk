@@ -13,3 +13,7 @@ DXVK is zlib-licensed (see `LICENSE`).
 ## Patches from DroidDeck
 
 0002, 0014, 0018 and 0019 come from DroidDeck (tools/dxvk/patches, GPL-3.0). The authors are named in the patch files.
+
+## Direct3D 12
+
+`vkd3d/` builds [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) (LGPL-2.1) with four DroidDeck patches (tools/vkd3d-proton, GPL-3.0; authors in the patch files) and publishes it as the `vkd3d` release (`vkd3d-android.tar.xz`).

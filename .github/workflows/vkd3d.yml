@@ -1,0 +1,68 @@
+name: Build vkd3d-proton (Direct3D 12)
+
+# Newest vkd3d-proton release tag + vkd3d/patches -> the fixed release "vkd3d" (never marked as latest,
+# so releases/latest keeps pointing at DXVK).
+on:
+  push:
+    branches: [main]
+    paths: ['vkd3d/**', '.github/workflows/vkd3d.yml']
+  schedule: [{cron: '17 5 * * 1'}]   # weekly, Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+env:
+  LLVM_MINGW_TAG: '20261117'
+
+jobs:
+  vkd3d:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the newest vkd3d-proton release
+        id: up
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          TAG=$(git ls-remote --tags --refs https://github.com/HansKristian-Work/vkd3d-proton 'v*' | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+(\.[0-9]+)*$' | sort -V | tail -1)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          HAVE=$(gh release view vkd3d --repo "$GITHUB_REPOSITORY" --json name -q .name 2>/dev/null || true)
+          if [ "${{ github.event_name }}" != "schedule" ] || [ "$HAVE" != "vkd3d-proton $TAG" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Host packages
+        if: steps.up.outputs.go == 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build python3-pip glslang-tools xz-utils pkg-config
+          sudo pip3 install --break-system-packages --upgrade meson
+
+      - name: llvm-mingw
+        if: steps.up.outputs.go == 'true'
+        run: |
+          curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_TAG}/llvm-mingw-${LLVM_MINGW_TAG}-ucrt-ubuntu-22.04-x86_64.tar.xz" | tar xJ -C "$RUNNER_TEMP"
+          echo "MINGW=$(echo $RUNNER_TEMP/llvm-mingw-*/bin)" >> "$GITHUB_ENV"
+
+      - name: Fetch, patch, build
+        if: steps.up.outputs.go == 'true'
+        run: |
+          git clone --recursive --branch "${{ steps.up.outputs.tag }}" https://github.com/HansKristian-Work/vkd3d-proton "$RUNNER_TEMP/vkd3d-src"
+          VKD3D="$RUNNER_TEMP/vkd3d-src" OUT="$RUNNER_TEMP/vkd3d-out" ./vkd3d/build.sh
+          cp "$RUNNER_TEMP/vkd3d-src/COPYING" "$RUNNER_TEMP/vkd3d-src/LICENSE" "$RUNNER_TEMP/vkd3d-out/"
+          tar -C "$RUNNER_TEMP/vkd3d-out" -cJf vkd3d-android.tar.xz arm64x x64 x32 COPYING LICENSE
+
+      - name: Publish
+        if: steps.up.outputs.go == 'true'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          TITLE="vkd3d-proton ${{ steps.up.outputs.tag }}"
+          gh release view vkd3d >/dev/null 2>&1 || gh release create vkd3d --latest=false --title "$TITLE" --notes "Direct3D 12 for Winedroid."
+          gh release upload vkd3d vkd3d-android.tar.xz --clobber
+          gh release edit vkd3d --latest=false --title "$TITLE" --notes "HansKristian-Work/vkd3d-proton ${{ steps.up.outputs.tag }} + vkd3d/patches"
+
+      - name: Open issue on failure
+        if: failure()
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          gh issue create --title "vkd3d-proton build failed ($(date +%F))" \
+            --body "A patch no longer applies or the build broke. See ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
